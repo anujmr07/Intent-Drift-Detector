@@ -1,6 +1,4 @@
 streamlit
 sentence-transformers
 numpy
-scipy
 torch
-scikit-learn

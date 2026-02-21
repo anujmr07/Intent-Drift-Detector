@@ -1,31 +1,25 @@
+# embeddings.py
+# ---------------------------------------------------------------------------
+# Embedding Model
+# Wraps Sentence-BERT to convert any text string into a dense vector (tensor).
+# ---------------------------------------------------------------------------
+
 from sentence_transformers import SentenceTransformer
-import numpy as np
+
 
 class EmbeddingModel:
-    def __init__(self, model_name='all-MiniLM-L6-v2'):
-        """
-        Initializes the Sentence-BERT model.
-        """
-        # We process on CPU by default for broader compatibility in this demo, 
-        # but 'device="cuda"' can be used if available.
+    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2"):
         self.model = SentenceTransformer(model_name)
 
-    def get_embedding(self, text: str) -> np.ndarray:
+    def encode(self, text):
         """
-        Converts text into a normalized dense vector embedding.
-        
+        Encode a single string or a list of strings into embedding tensor(s).
+
         Args:
-            text (str): The input message.
-            
+            text (str | list[str]): Input text.
+
         Returns:
-            np.ndarray: A normalized 1D embedding vector.
+            torch.Tensor: Embedding tensor of shape (D,) for a string,
+                          or (N, D) for a list of N strings.
         """
-        # encode returns a numpy array by default
-        embedding = self.model.encode(text, convert_to_numpy=True)
-        
-        # Normalize the embedding (L2 normalization)
-        norm = np.linalg.norm(embedding)
-        if norm > 0:
-            embedding = embedding / norm
-            
-        return embedding
+        return self.model.encode(text, convert_to_tensor=True)
