@@ -1,5 +1,14 @@
 import streamlit as st
+import os
+from dotenv import load_dotenv
+
 from src.drift_detector import IntentDriftDetector
+from src.rag_manager import RagManager
+from src.generator import ResponseGenerator
+from src.logger import SessionLogger
+
+# Load .env variables (like GROQ_API_KEY)
+load_dotenv()
 
 st.set_page_config(page_title="Placement Intent Tracker", page_icon="🎓", layout="wide")
 
@@ -43,13 +52,21 @@ def intent_css(intent_name: str) -> str:
     return f"intent-{intent_name.lower()}" if intent_name else "intent-unknown"
 
 
-# ── Load detector (cached so model loads only once) ──────────────────────────
+# ── Load Singletons ──────────────────────────────────────────────────────────
 
 @st.cache_resource
-def load_detector():
-    return IntentDriftDetector()
+def load_modules():
+    detector = IntentDriftDetector()
+    rag = RagManager()
+    gen = ResponseGenerator()
+    logger = SessionLogger()
+    return detector, rag, gen, logger
 
-detector = load_detector()
+try:
+    detector, rag, gen, logger = load_modules()
+except ValueError as e:
+    st.error(f"Initialization Error: {str(e)}")
+    st.stop()
 
 
 # ── Session state ─────────────────────────────────────────────────────────────
@@ -86,33 +103,65 @@ with st.sidebar:
 st.markdown("## Student Placement Intent Journey Tracker")
 st.caption("Monitoring intent evolution — from ambition to decision.")
 
+# Render existing chat
 for msg in st.session_state.messages:
-    with st.chat_message("user"):
-        st.write(msg["content"])
-        analysis = msg["analysis"]
-        detected = analysis["detected_intent"]
-        current  = analysis["current_intent"]
+    with st.chat_message(msg["role"]):
+        if msg["role"] == "user":
+            st.write(msg["content"])
+            analysis = msg["analysis"]
+            detected = analysis["detected_intent"]
+            current  = analysis["current_intent"]
 
-        if detected == "unknown" and current != "unknown":
-            st.markdown('<span class="intent-badge intent-unknown">Intent: UNKNOWN</span>',
-                        unsafe_allow_html=True)
-            st.caption(f"Input unclear — continuing as **{current.upper()}**")
+            if detected == "unknown" and current != "unknown":
+                st.markdown('<span class="intent-badge intent-unknown">Intent: UNKNOWN</span>',
+                            unsafe_allow_html=True)
+                st.caption(f"Input unclear — continuing as **{current.upper()}**")
+            else:
+                st.markdown(f'<span class="intent-badge {intent_css(current)}">Intent: {current}</span>',
+                            unsafe_allow_html=True)
+
+            if analysis["intent_drift"]:
+                prev = analysis["previous_intent"]
+                curr = analysis["current_intent"]
+                st.markdown(
+                    f'<div class="drift-alert">🚨 <b>Drift Detected:</b> {prev.upper()} → {curr.upper()}</div>',
+                    unsafe_allow_html=True
+                )
         else:
-            st.markdown(f'<span class="intent-badge {intent_css(current)}">Intent: {current}</span>',
-                        unsafe_allow_html=True)
-
-        if analysis["intent_drift"]:
-            prev = analysis["previous_intent"]
-            curr = analysis["current_intent"]
-            st.markdown(
-                f'<div class="drift-alert">🚨 <b>Drift Detected:</b> {prev.upper()} → {curr.upper()}</div>',
-                unsafe_allow_html=True
-            )
+            st.write(msg["content"])
 
 
 # ── Chat input ────────────────────────────────────────────────────────────────
 
 if prompt := st.chat_input("Type your message..."):
+    # 1. Update existing Drift Detector 
     result = detector.update(prompt)
+    current_intent = result["current_intent"]
+    
+    # 2. Add user message to UI
     st.session_state.messages.append({"role": "user", "content": prompt, "analysis": result})
+    
+    # 3. Log if drift occurred
+    if result["intent_drift"]:
+         logger.log_drift(
+             from_intent=result["previous_intent"],
+             to_intent=result["current_intent"],
+             trigger_message=prompt
+         )
+         
+    # 4. Agent retrieves Context from ChromaDB
+    retrieved_context = rag.search(query=prompt, intent_filter=current_intent)
+    
+    # 5. Agent generates response using Groq
+    bot_response = gen.generate(
+        user_message=prompt, 
+        current_intent=current_intent, 
+        rag_context=retrieved_context
+    )
+    
+    # 6. Add assistant message to UI
+    st.session_state.messages.append({"role": "assistant", "content": bot_response})
+    
+    # 7. Refresh
     st.rerun()
+

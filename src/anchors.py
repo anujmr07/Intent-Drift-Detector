@@ -15,6 +15,15 @@ INTENT_ANCHORS = {
         "I am interested in software developer roles",
         "I am preparing hard for interviews",
         "I feel hopeful and positive about my chances",
+        "I want a job",
+        "looking forward to placements",
+        "I am applying for roles",
+        "tell me about jobs",
+        "can I apply to this company",
+        "I want to apply",
+        "placements are starting",
+        "I need a good package",
+        "very interested in this opportunity"
     ],
 
     "information": [
@@ -60,4 +69,12 @@ INTENT_ANCHORS = {
         "I am committing to this career path",
         "this is my final choice and I am moving forward",
     ],
+}
+
+INTENT_KEYWORDS = {
+    "interest": ["excited", "apply", "want a job", "interested", "looking forward", "dream company", "package"],
+    "information": ["what", "how", "eligibility", "ctc", "process", "where", "criteria", "rounds"],
+    "comparison": ["vs", "versus", "or", "better", "compare", "startup", "mnc"],
+    "complaint": ["stressed", "anxious", "rejected", "failed", "exhausting", "depressed", "help", "underprepared", "lost"],
+    "decision": ["decided", "accept", "reject", "commit", "done", "final", "moving on"]
 }

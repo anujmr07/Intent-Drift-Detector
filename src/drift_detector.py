@@ -5,15 +5,16 @@
 # then detects when that intent persistently changes (drift).
 # ---------------------------------------------------------------------------
 
-from src.anchors import INTENT_ANCHORS
+from src.anchors import INTENT_ANCHORS, INTENT_KEYWORDS
 from src.embeddings import EmbeddingModel
 from src.similarity import cosine_similarity
+import re
 
 
 class IntentDriftDetector:
     def __init__(
         self,
-        confidence_threshold: float = 0.30,
+        confidence_threshold: float = 0.20,
         drift_persistence: int = 1,
     ):
         """
@@ -41,29 +42,43 @@ class IntentDriftDetector:
 
     def _build_anchor_embeddings(self) -> dict:
         """
-        Encode each intent's anchor sentences and average them into
-        a single representative embedding vector per intent.
+        Encode each intent's anchor sentences AND keywords individually into 
+        a list of embedding vectors. No averaging (KNN max-similarity approach).
         """
         anchor_embeddings = {}
-        for intent, sentences in INTENT_ANCHORS.items():
-            vecs = self.embedder.encode(sentences)   # shape: (N, D)
-            anchor_embeddings[intent] = vecs.mean(dim=0)  # shape: (D,)
+        for intent in INTENT_ANCHORS.keys():
+            sentences = INTENT_ANCHORS.get(intent, [])
+            keywords = INTENT_KEYWORDS.get(intent, [])
+            all_references = sentences + keywords
+            
+            # encode all references individually
+            vecs = self.embedder.encode(all_references)   # shape: (N, D)
+            # Store as a list of independent tensor vectors
+            anchor_embeddings[intent] = [vec for vec in vecs]
         return anchor_embeddings
 
     # ------------------------------------------------------------------
 
     def _classify_intent(self, utterance: str):
         """
-        Find the closest intent for an utterance using cosine similarity.
-        Returns (intent_label, score). Label is 'unknown' if score is too low.
+        Find the closest intent using an Offline Semantic Keyword Router:
+        Tests the utterance against every individual anchor and keyword,
+        returning the absolute highest match. (Max Similarity KNN).
         """
         vec = self.embedder.encode(utterance)
 
         best_intent, best_score = None, -1.0
-        for intent, anchor_vec in self.anchor_embeddings.items():
-            score = cosine_similarity(vec, anchor_vec)
-            if score > best_score:
-                best_score = score
+        
+        for intent, ref_vecs in self.anchor_embeddings.items():
+            max_sim_for_intent = -1.0
+            
+            for ref_vec in ref_vecs:
+                sim = cosine_similarity(vec, ref_vec)
+                if sim > max_sim_for_intent:
+                    max_sim_for_intent = sim
+                    
+            if max_sim_for_intent > best_score:
+                best_score = max_sim_for_intent
                 best_intent = intent
 
         if best_score < self.confidence_threshold:
